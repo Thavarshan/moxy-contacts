@@ -50,7 +50,7 @@ def main() -> int:
         if status != 200:
             print(f"The health endpoint did not return 200 (HTTP {status}).", file=sys.stderr)
             return 1
-    elif not fail_closed(status, location, login_only=False):
+    elif status != 200 and not fail_closed(status, location, login_only=False):
         print(
             f"The health endpoint is neither public nor fail-closed (HTTP {status}).",
             file=sys.stderr,

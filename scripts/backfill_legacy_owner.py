@@ -36,13 +36,25 @@ def _run_d1(command: str) -> list[object]:
     )
     if result.returncode != 0:
         raise RuntimeError(result.stdout + result.stderr)
-    try:
-        payload = json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise RuntimeError("Wrangler did not return JSON from D1.") from error
-    if not isinstance(payload, list):
-        raise RuntimeError("Wrangler returned an unexpected D1 response.")
+    payload = _parse_json_list(result.stdout)
+    if payload is None:
+        detail = (result.stdout + result.stderr).strip()
+        raise RuntimeError(f"Wrangler did not return JSON from D1: {detail[:1000]}")
     return payload
+
+
+def _parse_json_list(text: str) -> list[object] | None:
+    decoder = json.JSONDecoder()
+    for index, character in enumerate(text):
+        if character not in "[{":
+            continue
+        try:
+            payload, _ = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, list):
+            return payload
+    return None
 
 
 def main() -> int:

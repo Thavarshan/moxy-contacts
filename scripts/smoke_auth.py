@@ -45,9 +45,16 @@ def main() -> int:
 
     login_only = "--login-only" in sys.argv[1:]
     opener = build_opener(NoRedirect)
-    status, _ = request_status(opener, f"{base_url}/healthz")
-    if status != 200:
-        print(f"The health endpoint did not return 200 (HTTP {status}).", file=sys.stderr)
+    status, location = request_status(opener, f"{base_url}/healthz")
+    if login_only:
+        if status != 200:
+            print(f"The health endpoint did not return 200 (HTTP {status}).", file=sys.stderr)
+            return 1
+    elif not fail_closed(status, location, login_only=False):
+        print(
+            f"The health endpoint is neither public nor fail-closed (HTTP {status}).",
+            file=sys.stderr,
+        )
         return 1
     for path in ("/", "/contacts", "/contacts/new", "/archive/backup.zip"):
         status, location = request_status(opener, f"{base_url}{path}")

@@ -145,6 +145,12 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_SECRETS_FILE: ${{ runner.temp }}/moxy-worker-secrets.json
         run: uv run pywrangler deploy --env production --secrets-file "$WORKER_SECRETS_FILE"
+      - name: Remove legacy Cloudflare Access application
+        if: steps.freshness.outputs.is_latest == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: uv run python scripts/remove_access.py
       - name: Verify unauthenticated requests are rejected
         if: steps.freshness.outputs.is_latest == 'true'
         env:

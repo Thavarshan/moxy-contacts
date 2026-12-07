@@ -6,7 +6,6 @@ import logging
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
 from functools import wraps
 from io import BytesIO
 from pathlib import Path
@@ -35,10 +34,8 @@ from contacts.auth import (
     AccountInactive,
     AuthenticationError,
     AuthenticationService,
-    EmailAlreadyRegistered,
     EmailNotVerified,
     InvalidCredentials,
-    InvalidRegistration,
     InvalidVerificationToken,
     ProviderUnavailable,
 )
@@ -71,8 +68,6 @@ PUBLIC_ENDPOINTS = frozenset(
         "local_script",
         "login",
         "login_submit",
-        "register",
-        "register_submit",
         "verify_email",
     }
 )
@@ -583,65 +578,6 @@ def create_app(
         session.permanent = True
         return redirect(next_target)
 
-    @app.get("/register")
-    def register() -> str:
-        return render_template(
-            "register.html", title="Create an account", values=_empty_registration_values()
-        )
-
-    @app.post("/register")
-    def register_submit() -> str | tuple[str, int]:
-        values = _registration_values_from_form()
-        error = _registration_validation_error(values)
-        if error:
-            return render_template(
-                "register.html", title="Create an account", values=values, error=error
-            ), 400
-        runtime = auth_runtime()
-        try:
-            runtime.service.register(
-                first_name=str(values["first_name"]),
-                last_name=str(values["last_name"]),
-                email=str(values["email"]),
-                phone=str(values["phone"]),
-                password=request.form.get("password", ""),
-                date_of_birth=str(values["date_of_birth"]) or None,
-            )
-        except EmailAlreadyRegistered:
-            return render_template(
-                "register.html",
-                title="Create an account",
-                values=values,
-                error=EmailAlreadyRegistered.message,
-            ), 409
-        except InvalidRegistration as error_result:
-            field_messages = "; ".join(
-                item["message"] for item in error_result.fields if item.get("message")
-            )
-            return render_template(
-                "register.html",
-                title="Create an account",
-                values=values,
-                error=field_messages or "Check the registration details and try again.",
-            ), 400
-        except ProviderUnavailable:
-            return render_template(
-                "register.html",
-                title="Create an account",
-                values=values,
-                error=ProviderUnavailable.message,
-            ), 503
-        except AuthenticationError:
-            return render_template(
-                "register.html",
-                title="Create an account",
-                values=values,
-                error="Registration could not be completed safely.",
-            ), 400
-        return render_template(
-            "register_success.html", title="Check your email", email=str(values["email"])
-        )
-
     @app.route("/verify-email", methods=["GET", "POST"])
     def verify_email() -> str | Response | tuple[str, int]:
         if request.method == "POST":
@@ -953,53 +889,3 @@ def create_app(
         return render_template("restore_result.html", report=report)
 
     return app
-
-
-def _empty_registration_values() -> dict[str, str]:
-    return {
-        "first_name": "",
-        "last_name": "",
-        "email": "",
-        "phone": "",
-        "date_of_birth": "",
-    }
-
-
-def _registration_values_from_form() -> dict[str, str]:
-    return {
-        "first_name": request.form.get("first_name", "").strip(),
-        "last_name": request.form.get("last_name", "").strip(),
-        "email": request.form.get("email", "").strip(),
-        "phone": request.form.get("phone", "").strip(),
-        "date_of_birth": request.form.get("date_of_birth", "").strip(),
-    }
-
-
-def _registration_validation_error(values: dict[str, str]) -> str | None:
-    for key, label in (("first_name", "First name"), ("last_name", "Last name")):
-        value = values[key]
-        if not value:
-            return f"Enter your {label.lower()}."
-        if len(value) > 100:
-            return f"{label} must be 100 characters or fewer."
-        if any(ord(character) < 32 for character in value):
-            return f"{label} contains invalid characters."
-    email = values["email"]
-    if not email or "@" not in email or len(email) > 254:
-        return "Enter a valid email address."
-    if not values["phone"]:
-        return "Enter your phone number in international format."
-    password = request.form.get("password", "")
-    confirmation = request.form.get("password_confirmation", "")
-    if len(password) < 12 or len(password) > 128:
-        return "Password must be between 12 and 128 characters."
-    if password != confirmation:
-        return "The password confirmation does not match."
-    if values["date_of_birth"]:
-        try:
-            born = date.fromisoformat(values["date_of_birth"])
-        except ValueError:
-            return "Enter a valid date of birth or leave it blank."
-        if born > date.today() or born.year < 1900:
-            return "Enter a plausible date of birth or leave it blank."
-    return None

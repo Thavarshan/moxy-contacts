@@ -60,7 +60,7 @@ Every contact, search result, export, backup, restore, edit, and delete is scope
 ## Files to know
 
 - `src/contacts/app.py` — Flask pages, forms, authentication middleware, and web security.
-- `src/contacts/auth.py` — registration, verification, login, and logout workflows.
+- `src/contacts/auth.py` — provider verification, login, and logout workflows.
 - `src/contacts/auth_client.py` — typed client for the central identity provider.
 - `src/contacts/jwt_verifier.py` — EdDSA JWT and JWKS verification.
 - `src/contacts/sessions.py` — encrypted provider tokens, session expiry, and refresh serialization.
@@ -88,7 +88,7 @@ The app has no phone/iCloud sync, automatic exports, or background jobs. Free D1
 
 ## Sign-in, checks, and deployment
 
-Cloudflare Access is no longer used. The app requires an `auth.thavarshan.com` account and verifies provider tokens independently. Only health, static assets, sign-in, registration, and email verification are public; every contact page requires a live application session. Registration records are created by the central provider, and sign-in is refused until the provider reports the email as verified and the account as active.
+Cloudflare Access is no longer used. The app requires an `auth.thavarshan.com` account and verifies provider tokens independently. Only health, static assets, sign-in, and email verification are public; every contact page requires a live application session. Account creation is not exposed by this deployment, and sign-in is refused until the provider reports the email as verified and the account as active.
 
 Existing deployments that already stored contacts before per-user ownership must set `LEGACY_OWNER_USER_ID` to the provider user UUID that owns those rows. The app fails closed with a generic `503` if unowned contacts remain. The deployment workflow backfills only rows with `NULL` owner IDs and refuses to continue if any unowned rows remain. Never use an email address in this variable; use the provider's immutable user UUID.
 
@@ -137,4 +137,4 @@ uv run pytest
 uv build
 ```
 
-The integration test runs the actual local Cloudflare Python Worker runtime against an isolated local D1 database and a synthetic local identity-provider server. It exercises registration, email verification, sign-in, encrypted sessions, imports, edits, exports, and backups. All example accounts, credentials, and contact data are synthetic; never add real contacts or identity-provider credentials to this repository.
+The integration test runs the actual local Cloudflare Python Worker runtime against an isolated local D1 database and a synthetic local identity-provider server. It exercises sign-in, encrypted sessions, imports, edits, exports, and backups. All example accounts, credentials, and contact data are synthetic; never add real contacts or identity-provider credentials to this repository.

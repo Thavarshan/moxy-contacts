@@ -75,40 +75,6 @@ def csrf_token(client: FlaskClient, path: str = "/login") -> str:
         return str(session["csrf_token"])
 
 
-def register(
-    client: FlaskClient,
-    provider: FakeAuthTransport,
-    email: str,
-    *,
-    password: str = PASSWORD,
-    first_name: str = "Synthetic",
-    last_name: str = "Person",
-) -> str:
-    token = csrf_token(client, "/register")
-    response = client.post(
-        "/register",
-        data={
-            "csrf_token": token,
-            "first_name": first_name,
-            "last_name": last_name,
-            "email": email,
-            "phone": "+14155552671",
-            "date_of_birth": "1990-01-02",
-            "password": password,
-            "password_confirmation": password,
-        },
-    )
-    assert response.status_code == 200, response.data
-    verification = provider.latest_verification_token(email)
-    token = csrf_token(client, f"/verify-email?token={verification}")
-    response = client.post(
-        "/verify-email",
-        data={"csrf_token": token, "token": verification},
-    )
-    assert response.status_code == 302, response.data
-    return provider.by_email[email.casefold()].id
-
-
 def login(
     client: FlaskClient,
     provider: FakeAuthTransport,
@@ -130,8 +96,16 @@ def register_and_login(
     client: FlaskClient,
     provider: FakeAuthTransport,
     email: str,
-    **kwargs: str,
+    *,
+    password: str = PASSWORD,
+    first_name: str = "Synthetic",
+    last_name: str = "Person",
 ) -> str:
-    user_id = register(client, provider, email, **kwargs)
-    login(client, provider, email, password=kwargs.get("password", PASSWORD))
+    user_id = provider.add_user(
+        email,
+        password,
+        first_name=first_name,
+        last_name=last_name,
+    )
+    login(client, provider, email, password=password)
     return user_id

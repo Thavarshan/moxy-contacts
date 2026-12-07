@@ -64,7 +64,8 @@ def test_anonymous_visitors_are_redirected_to_sign_in(client: FlaskClient) -> No
     assert spoofed.status_code == 302
     assert "/login" in spoofed.headers["Location"]
     assert client.get("/login").status_code == 200
-    assert client.get("/register").status_code == 200
+    assert client.get("/register").status_code == 404
+    assert b"Create an account" not in client.get("/login").data
     assert client.get("/css/style.css").status_code == 200
     assert client.get("/js/contact-editor.js").status_code == 200
     assert client.get("/healthz").json == {"status": "ok"}
@@ -299,36 +300,39 @@ def test_public_assets_have_public_cache_but_contact_data_never_does(
     assert "no-store" in contact.headers["Cache-Control"]
 
 
-def test_registration_verification_and_login_flow(
+def test_account_creation_is_not_available(app: Flask, client: FlaskClient, owner: str) -> None:
+    token = csrf(client)
+    assert client.get("/register").status_code == 404
+    assert (
+        client.post(
+            "/register",
+            data={
+                "csrf_token": token,
+                "first_name": "Synthetic",
+                "last_name": "Person",
+                "email": "new@example.test",
+                "phone": "+14155552671",
+                "password": PASSWORD,
+                "password_confirmation": PASSWORD,
+            },
+        ).status_code
+        == 404
+    )
+
+    anonymous = app.test_client()
+    assert anonymous.get("/register").status_code == 404
+    login_page = anonymous.get("/login")
+    assert b"Create an account" not in login_page.data
+    assert b'href="/register"' not in login_page.data
+
+
+def test_verification_link_from_provider_still_works(
     client: FlaskClient, provider: FakeAuthTransport
 ) -> None:
-    token = csrf(client, "/register")
-    response = client.post(
-        "/register",
-        data={
-            "csrf_token": token,
-            "first_name": "Synthetic",
-            "last_name": "Person",
-            "email": "new@example.test",
-            "phone": "+14155552671",
-            "date_of_birth": "1990-01-02",
-            "password": PASSWORD,
-            "password_confirmation": PASSWORD,
-        },
-    )
-    assert response.status_code == 200
-    assert b"Check your email" in response.data
-    assert provider.by_email["new@example.test"].email_verified_at is None
+    user_id = provider.add_user("new@example.test", verified=False)
+    verification = "provider-verification-token"
+    provider.verification_tokens[verification] = user_id
 
-    token = csrf(client, "/login")
-    unverified = client.post(
-        "/login",
-        data={"csrf_token": token, "email": "new@example.test", "password": PASSWORD},
-    )
-    assert unverified.status_code == 200
-    assert b"Verify your email address" in unverified.data
-
-    verification = provider.latest_verification_token("new@example.test")
     token = csrf(client, f"/verify-email?token={verification}")
     verified = client.post("/verify-email", data={"csrf_token": token, "token": verification})
     assert verified.status_code == 302
@@ -336,45 +340,6 @@ def test_registration_verification_and_login_flow(
 
     login(client, provider, "new@example.test")
     assert client.get("/").status_code == 200
-
-
-def test_registration_validation_and_duplicate_email(
-    client: FlaskClient, provider: FakeAuthTransport
-) -> None:
-    provider.add_user("taken@example.test")
-    token = csrf(client, "/register")
-    short_password = client.post(
-        "/register",
-        data={
-            "csrf_token": token,
-            "first_name": "Synthetic",
-            "last_name": "Person",
-            "email": "taken@example.test",
-            "phone": "+14155552671",
-            "date_of_birth": "1990-01-02",
-            "password": "short",
-            "password_confirmation": "short",
-        },
-    )
-    assert short_password.status_code == 400
-    assert b"between 12 and 128 characters" in short_password.data
-
-    token = csrf(client, "/register")
-    duplicate = client.post(
-        "/register",
-        data={
-            "csrf_token": token,
-            "first_name": "Synthetic",
-            "last_name": "Person",
-            "email": "taken@example.test",
-            "phone": "+14155552671",
-            "date_of_birth": "1990-01-02",
-            "password": PASSWORD,
-            "password_confirmation": PASSWORD,
-        },
-    )
-    assert duplicate.status_code == 409
-    assert b"already exists" in duplicate.data
 
 
 def test_login_errors_are_safe_and_validation_errors_are_clear(

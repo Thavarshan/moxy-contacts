@@ -191,34 +191,16 @@ def test_worker_runs_vcard_round_trip_through_local_d1() -> None:
                 assert "/login" in redirect.value.headers.get("Location", "")
 
                 email = "worker-smoke@example.test"
-                token = csrf_token(opener, f"{base_url}/register")
-                post_form(
-                    opener,
-                    f"{base_url}/register",
-                    {
-                        "csrf_token": token,
-                        "first_name": "Worker",
-                        "last_name": "Smoke",
-                        "email": email,
-                        "phone": "+14155552671",
-                        "date_of_birth": "1990-01-02",
-                        "password": PASSWORD,
-                        "password_confirmation": PASSWORD,
-                    },
-                )
-                verification = provider.latest_verification_token(email)
-                token = csrf_token(opener, f"{base_url}/verify-email?token={verification}")
-                post_form(
-                    opener,
-                    f"{base_url}/verify-email",
-                    {"csrf_token": token, "token": verification},
-                )
+                provider.add_user(email, PASSWORD, first_name="Worker", last_name="Smoke")
                 token = csrf_token(opener, f"{base_url}/login")
                 post_form(
                     opener,
                     f"{base_url}/login",
                     {"csrf_token": token, "email": email, "password": PASSWORD},
                 )
+                with pytest.raises(urllib.error.HTTPError) as not_found:
+                    opener.open(f"{base_url}/register", timeout=10)
+                assert not_found.value.code == 404
                 with opener.open(f"{base_url}/", timeout=10) as response:
                     home = response.read()
                 assert b"Import a vCard" in home

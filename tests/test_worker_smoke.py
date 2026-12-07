@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import http.cookiejar
 import io
 import os
@@ -21,8 +22,16 @@ from pathlib import Path
 
 import pytest
 
+from tests.auth_support import FakeAuthTransport, fake_provider_server
+from tests.conftest import PASSWORD
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "iphone_style.vcf"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        return None
 
 
 class FormFields(HTMLParser):
@@ -89,7 +98,11 @@ def test_worker_runs_vcard_round_trip_through_local_d1() -> None:
     environment["WRANGLER_SEND_METRICS"] = "false"
     port = free_local_port()
     base_url = f"http://127.0.0.1:{port}"
-    with tempfile.TemporaryDirectory(prefix="moxy-d1-") as state_dir:
+    provider = FakeAuthTransport()
+    with (
+        fake_provider_server(provider) as auth_url,
+        tempfile.TemporaryDirectory(prefix="moxy-d1-") as state_dir,
+    ):
         migration = subprocess.run(
             [
                 "npx",
@@ -126,6 +139,18 @@ def test_worker_runs_vcard_round_trip_through_local_d1() -> None:
                     state_dir,
                     "--show-interactive-dev-session",
                     "false",
+                    "--var",
+                    f"AUTH_BASE_URL:{auth_url}",
+                    "--var",
+                    f"AUTH_JWKS_URL:{auth_url}/.well-known/jwks.json",
+                    "--var",
+                    "AUTH_ISSUER:https://auth.thavarshan.com",
+                    "--var",
+                    "AUTH_AUDIENCE:auth.thavarshan.com",
+                    "--var",
+                    "SESSION_SECRET:worker-smoke-session-secret",
+                    "--var",
+                    f"SESSION_ENCRYPTION_KEY:{base64.urlsafe_b64encode(os.urandom(32)).decode()}",
                 ],
                 cwd=ROOT,
                 env=environment,
@@ -155,6 +180,44 @@ def test_worker_runs_vcard_round_trip_through_local_d1() -> None:
 
                 opener = urllib.request.build_opener(
                     urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+                )
+                anonymous = urllib.request.build_opener(
+                    _NoRedirect,
+                    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+                )
+                with pytest.raises(urllib.error.HTTPError) as redirect:
+                    anonymous.open(f"{base_url}/", timeout=10)
+                assert redirect.value.code == 302
+                assert "/login" in redirect.value.headers.get("Location", "")
+
+                email = "worker-smoke@example.test"
+                token = csrf_token(opener, f"{base_url}/register")
+                post_form(
+                    opener,
+                    f"{base_url}/register",
+                    {
+                        "csrf_token": token,
+                        "first_name": "Worker",
+                        "last_name": "Smoke",
+                        "email": email,
+                        "phone": "+14155552671",
+                        "date_of_birth": "1990-01-02",
+                        "password": PASSWORD,
+                        "password_confirmation": PASSWORD,
+                    },
+                )
+                verification = provider.latest_verification_token(email)
+                token = csrf_token(opener, f"{base_url}/verify-email?token={verification}")
+                post_form(
+                    opener,
+                    f"{base_url}/verify-email",
+                    {"csrf_token": token, "token": verification},
+                )
+                token = csrf_token(opener, f"{base_url}/login")
+                post_form(
+                    opener,
+                    f"{base_url}/login",
+                    {"csrf_token": token, "email": email, "password": PASSWORD},
                 )
                 with opener.open(f"{base_url}/", timeout=10) as response:
                     home = response.read()

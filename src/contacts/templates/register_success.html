@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Check your email · Moxy Contacts{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <p class="eyebrow">ACCOUNT CREATED</p>
+  <h1>Check your email</h1>
+  <div class="notice success" role="status">
+    <p>Your account for {{ email }} was created. Open the verification link sent by auth.thavarshan.com before signing in.</p>
+  </div>
+  <p>Email verification is required. If the message does not arrive, check your spam folder. The identity provider does not currently support resending verification from Moxy.</p>
+  <p><a class="button secondary" href="/login">Go to sign in</a></p>
+</section>
+{% endblock %}

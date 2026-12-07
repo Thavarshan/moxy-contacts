@@ -30,6 +30,10 @@ class ArchiveError(ValueError):
     """An expected, user-safe problem with an archive action."""
 
 
+class LegacyOwnershipError(ArchiveError):
+    """Contacts from the pre-authentication archive have no explicit owner."""
+
+
 @dataclass(frozen=True, slots=True)
 class ImportReport:
     contact_ids: tuple[str, ...]
@@ -46,28 +50,58 @@ class ContactArchive:
     def __init__(self, store: ArchiveStore) -> None:
         self.store = store
 
-    def list_contacts(self) -> list[ContactSummary]:
-        return self.store.list_summaries()
+    def ensure_legacy_ownership(self, legacy_owner_id: str | None) -> None:
+        """Backfill pre-authentication contacts only from explicit configuration.
 
-    def get_contact(self, contact_id: str) -> ContactRecord | None:
-        return self.store.get_contact(contact_id)
+        The application fails closed while any unowned contact remains. It never
+        assigns legacy data to the first user who happens to sign in.
+        """
+        unowned = self.store.unowned_contact_count()
+        if unowned == 0:
+            return
+        if not legacy_owner_id:
+            raise LegacyOwnershipError(
+                "Legacy contacts have no owner. Configure LEGACY_OWNER_USER_ID."
+            )
+        try:
+            owner_id = str(uuid.UUID(legacy_owner_id))
+        except (ValueError, AttributeError) as error:
+            raise LegacyOwnershipError("LEGACY_OWNER_USER_ID must be a valid user UUID.") from error
+        self.store.assign_unowned_contacts(owner_id)
+        if self.store.unowned_contact_count() != 0:
+            raise LegacyOwnershipError("Legacy contacts could not be assigned safely.")
 
-    def search_contacts(self, query: str) -> list[ContactSummary]:
+    def list_contacts(self, owner_id: str) -> list[ContactSummary]:
+        return self.store.list_summaries(owner_id)
+
+    def get_contact(self, owner_id: str, contact_id: str) -> ContactRecord | None:
+        return self.store.get_contact(owner_id, contact_id)
+
+    def search_contacts(self, owner_id: str, query: str) -> list[ContactSummary]:
         needle = _normalize_search(query)
         if not needle:
             return []
-        return [contact for contact in self.store.list_summaries() if needle in contact.search_text]
+        return [
+            contact
+            for contact in self.store.list_summaries(owner_id)
+            if needle in contact.search_text
+        ]
 
-    def create_contact(self, payload: bytes) -> ContactRecord:
+    def create_contact(self, owner_id: str, payload: bytes) -> ContactRecord:
         parsed = _parse_one(payload)
         now = _now()
-        contact = _new_contact(parsed, str(uuid.uuid4()), now, now)
+        contact = _new_contact(parsed, str(uuid.uuid4()), now, now, owner_id=owner_id)
         self.store.insert_contact(contact)
         return contact
 
-    def import_vcards(self, payload: bytes, include_exact_duplicates: bool = False) -> ImportReport:
+    def import_vcards(
+        self,
+        owner_id: str,
+        payload: bytes,
+        include_exact_duplicates: bool = False,
+    ) -> ImportReport:
         result = parse_upload(payload)
-        known = self.store.list_summaries()
+        known = self.store.list_summaries(owner_id)
         contact_ids: list[str] = []
         exact_duplicates = 0
         possible_duplicates = 0
@@ -82,7 +116,7 @@ class ContactArchive:
             ):
                 possible_duplicates += 1
             now = _now()
-            contact = _new_contact(parsed, str(uuid.uuid4()), now, now)
+            contact = _new_contact(parsed, str(uuid.uuid4()), now, now, owner_id=owner_id)
             self.store.insert_contact(contact)
             contact_ids.append(contact.id)
             known.append(_as_summary(contact))
@@ -95,13 +129,14 @@ class ContactArchive:
             issues=result.issues,
         )
 
-    def update_contact(self, contact_id: str, payload: bytes) -> ContactRecord:
+    def update_contact(self, owner_id: str, contact_id: str, payload: bytes) -> ContactRecord:
         parsed = _parse_one(payload)
-        existing = self.store.get_contact(contact_id)
+        existing = self.store.get_contact(owner_id, contact_id)
         if existing is None:
             raise ArchiveError("That contact is no longer in the archive.")
         updated = ContactRecord(
             id=existing.id,
+            owner_id=existing.owner_id,
             display_name=_limit_utf8_text(parsed.display_name, MAX_DISPLAY_NAME_BYTES),
             search_text=_limit_search_text(parsed.search_text),
             duplicate_key=parsed.duplicate_key,
@@ -117,17 +152,17 @@ class ContactArchive:
             raise ArchiveError("That contact is no longer in the archive.")
         return updated
 
-    def export_contact(self, contact_id: str) -> bytes:
-        contact = self.store.get_contact(contact_id)
+    def export_contact(self, owner_id: str, contact_id: str) -> bytes:
+        contact = self.store.get_contact(owner_id, contact_id)
         if contact is None:
             raise ArchiveError("That contact is no longer in the archive.")
         return contact.current_vcard
 
-    def delete_contact(self, contact_id: str) -> bool:
-        return self.store.delete_contact(contact_id)
+    def delete_contact(self, owner_id: str, contact_id: str) -> bool:
+        return self.store.delete_contact(owner_id, contact_id)
 
-    def create_backup(self) -> bytes:
-        summaries = self.store.list_summaries()
+    def create_backup(self, owner_id: str) -> bytes:
+        summaries = self.store.list_summaries(owner_id)
         if len(summaries) > MAX_BACKUP_CONTACTS:
             raise ArchiveError(f"Backups are limited to {MAX_BACKUP_CONTACTS} contacts at a time.")
         estimated_size = sum(item.original_size + item.current_size for item in summaries)
@@ -135,7 +170,7 @@ class ContactArchive:
             raise ArchiveError(
                 "This archive is too large for one download. Export smaller groups of contacts."
             )
-        contacts = self.store.all_contacts()
+        contacts = self.store.all_contacts(owner_id)
         records: list[dict[str, str]] = []
         output = io.BytesIO()
         with zipfile.ZipFile(
@@ -171,10 +206,13 @@ class ContactArchive:
         return result
 
     def restore_backup(
-        self, payload: bytes, include_exact_duplicates: bool = False
+        self,
+        owner_id: str,
+        payload: bytes,
+        include_exact_duplicates: bool = False,
     ) -> ImportReport:
         restored = _read_backup(payload)
-        known = self.store.list_summaries()
+        known = self.store.list_summaries(owner_id)
         contact_ids: list[str] = []
         exact_duplicates = 0
         possible_duplicates = 0
@@ -193,7 +231,7 @@ class ContactArchive:
             ):
                 possible_duplicates += 1
             contact_id = old_id
-            if any(contact.id == contact_id for contact in known):
+            if self.store.contact_id_exists(contact_id):
                 contact_id = str(uuid.uuid4())
                 id_conflicts += 1
             now = _now()
@@ -202,6 +240,7 @@ class ContactArchive:
                 contact_id,
                 now,
                 now,
+                owner_id=owner_id,
                 original=original,
                 original_sha256=original_hash,
                 original_size=len(original),
@@ -315,6 +354,7 @@ def _new_contact(
     created_at: str,
     updated_at: str,
     *,
+    owner_id: str,
     original: bytes | None = None,
     original_sha256: str | None = None,
     original_size: int | None = None,
@@ -322,6 +362,7 @@ def _new_contact(
     original_bytes = original if original is not None else parsed.original
     return ContactRecord(
         id=contact_id,
+        owner_id=owner_id,
         display_name=_limit_utf8_text(parsed.display_name, MAX_DISPLAY_NAME_BYTES),
         search_text=_limit_search_text(parsed.search_text),
         duplicate_key=parsed.duplicate_key,
@@ -338,6 +379,7 @@ def _new_contact(
 def _as_summary(contact: ContactRecord) -> ContactSummary:
     return ContactSummary(
         id=contact.id,
+        owner_id=contact.owner_id,
         display_name=contact.display_name,
         search_text=contact.search_text,
         duplicate_key=contact.duplicate_key,

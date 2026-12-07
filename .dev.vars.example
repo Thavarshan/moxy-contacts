@@ -1,3 +1,16 @@
 # Copy to .dev.vars for pywrangler dev. This file is ignored by git.
 APP_ENV=development
 SESSION_SECRET=replace-with-a-long-random-local-secret
+# Base64-encoded 32-byte key used for authenticated encryption of provider tokens.
+# Generate with: python -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+SESSION_ENCRYPTION_KEY=
+AUTH_BASE_URL=https://auth.thavarshan.com
+AUTH_ISSUER=https://auth.thavarshan.com
+AUTH_AUDIENCE=auth.thavarshan.com
+AUTH_JWKS_URL=https://auth.thavarshan.com/.well-known/jwks.json
+AUTH_CONNECT_TIMEOUT=5
+AUTH_READ_TIMEOUT=10
+SESSION_IDLE_TIMEOUT=3600
+SESSION_ABSOLUTE_TIMEOUT=43200
+# Explicit owner UUID for contacts imported before per-user ownership existed.
+LEGACY_OWNER_USER_ID=

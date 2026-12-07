@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Create an account · Moxy Contacts{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <p class="eyebrow">CREATE AN ACCOUNT</p>
+  <h1>Create your account</h1>
+  <p>Accounts are managed by auth.thavarshan.com. You will verify your email before signing in.</p>
+  {% if error %}<div class="notice error" role="alert"><p>{{ error }}</p></div>{% endif %}
+  <form class="form-card" action="/register" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="contact-form-grid">
+      <label><span>First name</span><input type="text" name="first_name" value="{{ values.first_name }}" maxlength="100" autocomplete="given-name" required></label>
+      <label><span>Last name</span><input type="text" name="last_name" value="{{ values.last_name }}" maxlength="100" autocomplete="family-name" required></label>
+    </div>
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" value="{{ values.email }}" maxlength="254" autocomplete="email" required>
+    <label for="phone">Phone number</label>
+    <input id="phone" name="phone" type="tel" value="{{ values.phone }}" maxlength="32" autocomplete="tel" placeholder="+14155552671" required>
+    <label for="date_of_birth">Date of birth <span class="optional">(optional)</span></label>
+    <input id="date_of_birth" name="date_of_birth" type="date" value="{{ values.date_of_birth }}" autocomplete="bday">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <label for="password_confirmation">Confirm password</label>
+    <input id="password_confirmation" name="password_confirmation" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+    <p class="help-text">Use 12 to 128 characters with at least three of: lowercase, uppercase, digit, and symbol.</p>
+    <button class="button primary" type="submit">Create account</button>
+  </form>
+  <p class="quiet-note">Already have an account? <a href="/login">Sign in</a>.</p>
+</section>
+{% endblock %}

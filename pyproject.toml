@@ -10,6 +10,8 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "Flask>=3.1,<4",
+    "PyJWT>=2.10,<3",
+    "cryptography>=47,<48",
     "vobject==0.9.9",
 ]
 
@@ -47,5 +49,5 @@ strict = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["vobject", "vobject.*"]
+module = ["vobject", "vobject.*", "js", "js.*", "pyodide", "pyodide.*"]
 ignore_missing_imports = true

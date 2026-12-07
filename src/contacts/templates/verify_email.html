@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Verify your email · Moxy Contacts{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <p class="eyebrow">EMAIL VERIFICATION</p>
+  <h1>Verify your email</h1>
+  {% if error %}
+    <div class="notice error" role="alert"><p>{{ error }}</p></div>
+    <p><a class="button secondary" href="/login">Return to sign in</a></p>
+  {% else %}
+    <p>Confirm this email address to activate your Moxy Contacts account. Verification does not sign you in automatically.</p>
+    <form class="form-card" action="/verify-email" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <button class="button primary" type="submit">Verify email</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

@@ -5,7 +5,17 @@ from __future__ import annotations
 import json
 import os
 import sys
+import uuid
 from pathlib import Path
+
+REQUIRED = ("SESSION_SECRET", "SESSION_ENCRYPTION_KEY", "LEGACY_OWNER_USER_ID")
+
+
+def _valid_owner(value: str) -> bool:
+    try:
+        return str(uuid.UUID(value)) == value.casefold()
+    except (ValueError, AttributeError):
+        return False
 
 
 def main() -> int:
@@ -19,12 +29,18 @@ def main() -> int:
         print("Usage: write_worker_secrets.py PATH", file=sys.stderr)
         return 2
 
-    secret = os.environ.get("SESSION_SECRET", "")
-    if not secret:
-        print("SESSION_SECRET is required", file=sys.stderr)
-        return 1
+    secrets: dict[str, str] = {}
+    for name in REQUIRED:
+        value = os.environ.get(name, "").strip()
+        if not value:
+            print(f"{name} is required", file=sys.stderr)
+            return 1
+        if name == "LEGACY_OWNER_USER_ID" and not _valid_owner(value):
+            print("LEGACY_OWNER_USER_ID must be a valid UUID", file=sys.stderr)
+            return 1
+        secrets[name] = value
     secret_file = Path(sys.argv[1])
-    secret_file.write_text(json.dumps({"SESSION_SECRET": secret}), encoding="utf-8")
+    secret_file.write_text(json.dumps(secrets), encoding="utf-8")
     secret_file.chmod(0o600)
     return 0
 

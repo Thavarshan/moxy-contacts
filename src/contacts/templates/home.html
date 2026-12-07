@@ -2,7 +2,7 @@
 {% block title %}Moxy Contacts{% endblock %}
 {% block content %}
 <section class="intro">
-  <p class="eyebrow">YOUR PRIVATE ARCHIVE</p>
+  <p class="eyebrow">SIGNED IN AS {{ current_user.display_name }}</p>
   <h1>Keep selected contacts, on your terms.</h1>
   <p>Save a copy of a contact here, then remove it from your phone yourself when your backup is ready.</p>
 </section>
@@ -13,4 +13,14 @@
   <a class="action-card" href="/contacts/new"><span class="action-icon">＋</span><strong>Add a contact</strong><span>Create a vCard directly in the archive.</span></a>
 </section>
 <p class="quiet-note"><a href="/archive/backup.zip">Download a verified backup</a> · <a href="/archive/restore">Restore a backup</a></p>
+<section class="account-panel" aria-label="Account">
+  <div>
+    <p class="eyebrow">ACCOUNT</p>
+    <p>Signed in as <strong>{{ current_user.display_name }}</strong>. Your contacts are stored separately from every other account.</p>
+  </div>
+  <form action="/logout-all" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="button danger-outline" type="submit">Log out everywhere</button>
+  </form>
+</section>
 {% endblock %}

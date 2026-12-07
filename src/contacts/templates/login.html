@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Moxy Contacts{% endblock %}
+{% block content %}
+<section class="auth-shell">
+  <p class="eyebrow">PRIVATE ARCHIVE</p>
+  <h1>Sign in</h1>
+  <p>Use your auth.thavarshan.com account to reach your contacts archive.</p>
+  {% if verified %}<div class="notice success" role="status"><p>Email verified. Sign in to continue.</p></div>{% endif %}
+  {% if error %}<div class="notice error" role="alert"><p>{{ error }}</p></div>{% endif %}
+  <form class="form-card" action="/login" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="next" value="{{ next_value|default('') }}">
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" maxlength="254" autocomplete="email" required autofocus>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" maxlength="256" autocomplete="current-password" required>
+    <button class="button primary" type="submit">Sign in</button>
+  </form>
+  <p class="quiet-note">New to Moxy? <a href="/register">Create an account</a>.</p>
+</section>
+{% endblock %}

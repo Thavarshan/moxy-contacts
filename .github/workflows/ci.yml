@@ -60,8 +60,8 @@ jobs:
     needs: checks
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-      (github.event_name == 'workflow_dispatch' && inputs.production_deploy == 'deploy'))
+      github.event_name == 'workflow_dispatch' &&
+      inputs.production_deploy == 'deploy'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -92,24 +92,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           PRODUCTION_WORKER_URL: ${{ vars.PRODUCTION_WORKER_URL }}
-          ACCESS_OWNER_EMAIL: ${{ vars.ACCESS_OWNER_EMAIL }}
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          LEGACY_OWNER_USER_ID: ${{ vars.LEGACY_OWNER_USER_ID }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "CLOUDFLARE_API_TOKEN is required"; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "CLOUDFLARE_ACCOUNT_ID is required"; exit 1; }
           test -n "$PRODUCTION_WORKER_URL" || { echo "PRODUCTION_WORKER_URL is required"; exit 1; }
-          test -n "$ACCESS_OWNER_EMAIL" || { echo "ACCESS_OWNER_EMAIL is required"; exit 1; }
           test -n "$SESSION_SECRET" || { echo "SESSION_SECRET is required"; exit 1; }
-      - name: Verify the actual Cloudflare Access policy before deployment
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          ACCESS_OWNER_EMAIL: ${{ vars.ACCESS_OWNER_EMAIL }}
-        run: uv run python scripts/verify_access.py
-      - name: Verify the current production Worker is already private
+          test -n "$SESSION_ENCRYPTION_KEY" || { echo "SESSION_ENCRYPTION_KEY is required"; exit 1; }
+          test -n "$LEGACY_OWNER_USER_ID" || { echo "LEGACY_OWNER_USER_ID is required"; exit 1; }
+      - name: Verify the current production Worker is already fail-closed
         env:
           PRODUCTION_WORKER_URL: ${{ vars.PRODUCTION_WORKER_URL }}
-        run: uv run python scripts/smoke_access.py
+        run: uv run python scripts/smoke_auth.py
       - name: Confirm this is still the latest main commit
         id: freshness
         run: |
@@ -127,11 +123,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: uv run pywrangler d1 migrations apply DB --remote --env production
+      - name: Complete legacy contact ownership migration
+        if: steps.freshness.outputs.is_latest == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          LEGACY_OWNER_USER_ID: ${{ vars.LEGACY_OWNER_USER_ID }}
+        run: uv run python scripts/backfill_legacy_owner.py
       - name: Prepare temporary Worker secrets file
         if: steps.freshness.outputs.is_latest == 'true'
         env:
           WORKER_SECRETS_FILE: ${{ runner.temp }}/moxy-worker-secrets.json
           SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
+          SESSION_ENCRYPTION_KEY: ${{ secrets.SESSION_ENCRYPTION_KEY }}
+          LEGACY_OWNER_USER_ID: ${{ vars.LEGACY_OWNER_USER_ID }}
         run: uv run python scripts/write_worker_secrets.py "$WORKER_SECRETS_FILE"
       - name: Deploy the checked main commit
         if: steps.freshness.outputs.is_latest == 'true'
@@ -140,11 +145,11 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           WORKER_SECRETS_FILE: ${{ runner.temp }}/moxy-worker-secrets.json
         run: uv run pywrangler deploy --env production --secrets-file "$WORKER_SECRETS_FILE"
-      - name: Verify unauthenticated requests are blocked by Cloudflare Access
+      - name: Verify unauthenticated requests are rejected
         if: steps.freshness.outputs.is_latest == 'true'
         env:
           PRODUCTION_WORKER_URL: ${{ vars.PRODUCTION_WORKER_URL }}
-        run: uv run python scripts/smoke_access.py
+        run: uv run python scripts/smoke_auth.py --login-only
       - name: Remove temporary Worker secrets file
         if: always()
         env:

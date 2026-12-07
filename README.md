@@ -94,7 +94,7 @@ Existing deployments that already stored contacts before per-user ownership must
 
 Production requires these Worker secrets: `SESSION_SECRET` (Flask cookie signing) and `SESSION_ENCRYPTION_KEY` (base64-encoded 32 bytes for AES-GCM token encryption). It also requires the D1 `DB` binding and the auth variables already present in `wrangler.jsonc`. Without the secrets or database binding, the app returns a generic `503` and does not authenticate anyone.
 
-GitHub Actions runs formatting, lint, types, tests (including a local Python Worker + D1 round trip with a synthetic identity provider), frontend asset checks, and a package build. Production deployment is a manual workflow dispatch from `main`; normal pushes never deploy. The job requires this commit to still be the latest `main`, verifies the current production Worker is already fail-closed, applies all D1 migrations, completes the legacy-owner backfill, deploys, and repeats the unauthenticated-request check.
+GitHub Actions runs formatting, lint, types, tests (including a local Python Worker + D1 round trip with a synthetic identity provider), frontend asset checks, and a package build. Production deployment is a manual workflow dispatch from `main`; normal pushes never deploy. The job requires this commit to still be the latest `main`, verifies the current production Worker is already fail-closed, applies all D1 migrations, completes the legacy-owner backfill, deploys, and repeats the unauthenticated-request check. It runs in the `production` GitHub environment, so deployment history appears on the repository's Deployments page with the production URL.
 
 For CI deployment, add repository secrets:
 
